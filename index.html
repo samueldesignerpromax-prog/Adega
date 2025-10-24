@@ -1,0 +1,251 @@
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+app.secret_key = "segredo_demo"
+
+# === Dados iniciais ===
+bebidas = [
+    {"id": 1, "nome": "Vinho Tinto Reserva", "preco": 79.90, "tipo": "Vinho", "estoque": 12},
+    {"id": 2, "nome": "Vinho Branco Seco", "preco": 49.50, "tipo": "Vinho", "estoque": 20},
+    {"id": 3, "nome": "Espumante Brut", "preco": 69.00, "tipo": "Espumante", "estoque": 8},
+    {"id": 4, "nome": "Cachaça Premium", "preco": 59.90, "tipo": "Destilado", "estoque": 15},
+    {"id": 5, "nome": "Whisky 12 anos", "preco": 249.00, "tipo": "Destilado", "estoque": 5},
+]
+
+DONO_SENHA = "12345678"
+dono_logado = False
+
+
+@app.route("/")
+def index():
+    # HTML com CSS e JS embutidos
+    return """
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Adega Online</title>
+<style>
+body {font-family: Arial; background:#fafafa; margin:0;}
+header {background:#7b1b1b; color:white; padding:15px; display:flex; justify-content:space-between; align-items:center;}
+h1 {margin:0;}
+.container {padding:20px; max-width:900px; margin:auto;}
+.card {background:white; padding:10px; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); margin:10px; width:200px; display:inline-block; vertical-align:top;}
+button {background:#7b1b1b; color:white; border:none; padding:6px 10px; border-radius:5px; cursor:pointer;}
+#carrinho {background:white; padding:10px; border-radius:8px; margin-top:20px;}
+#modoDono {margin-top:20px; background:white; padding:10px; border-radius:8px;}
+input, textarea {width:100%; margin:5px 0; padding:6px;}
+footer {text-align:center; padding:10px; color:#777;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Adega Online</h1>
+  <div>
+    <button onclick="mostrarCarrinho()">Carrinho (<span id='qtde'>0</span>)</button>
+    <button onclick="mostrarDono()">Modo Dono</button>
+  </div>
+</header>
+
+<div class="container">
+  <h2>Bebidas</h2>
+  <div id="produtos"></div>
+
+  <div id="carrinho" style="display:none">
+    <h3>Carrinho</h3>
+    <div id="itensCarrinho"></div>
+    <div><b>Total: R$ <span id="total">0.00</span></b></div>
+    <button onclick="finalizarCompra()">Finalizar Compra</button>
+  </div>
+
+  <div id="contato">
+    <h3>Contato</h3>
+    <input id="nomeContato" placeholder="Seu nome">
+    <input id="emailContato" placeholder="Seu email">
+    <textarea id="msgContato" placeholder="Mensagem"></textarea>
+    <button onclick="enviarMensagem()">Enviar</button>
+    <div id="resContato"></div>
+  </div>
+
+  <div id="modoDono" style="display:none">
+    <h3>Área do Dono</h3>
+    <div id="loginDono">
+      <input type="password" id="senhaDono" placeholder="Senha do dono">
+      <button onclick="loginDono()">Entrar</button>
+      <div id="msgDono"></div>
+    </div>
+    <div id="areaDono" style="display:none">
+      <input id="nomeNovo" placeholder="Nome da bebida">
+      <input id="precoNovo" placeholder="Preço">
+      <input id="tipoNovo" placeholder="Tipo">
+      <input id="estoqueNovo" placeholder="Estoque">
+      <button onclick="addProduto()">Adicionar</button>
+      <div id="msgAdd"></div>
+      <button onclick="logoutDono()">Sair</button>
+    </div>
+  </div>
+</div>
+
+<footer>© 2025 Adega Online — Demo</footer>
+
+<script>
+let produtos = [];
+let carrinho = [];
+
+async function carregarProdutos(){
+  const r = await fetch('/api/bebidas');
+  produtos = await r.json();
+  const div = document.getElementById('produtos');
+  div.innerHTML = '';
+  produtos.forEach(p=>{
+    div.innerHTML += `
+      <div class='card'>
+        <h4>${p.nome}</h4>
+        <p>R$ ${p.preco.toFixed(2)}</p>
+        <p>Tipo: ${p.tipo}</p>
+        <p>Estoque: ${p.estoque}</p>
+        <button onclick="addCarrinho(${p.id})">Adicionar</button>
+      </div>`;
+  });
+}
+carregarProdutos();
+
+function addCarrinho(id){
+  const prod = produtos.find(p=>p.id==id);
+  const item = carrinho.find(i=>i.id==id);
+  if(item) item.qtd++;
+  else carrinho.push({...prod, qtd:1});
+  atualizarCarrinho();
+}
+function atualizarCarrinho(){
+  document.getElementById('qtde').innerText = carrinho.reduce((s,i)=>s+i.qtd,0);
+  const div = document.getElementById('itensCarrinho');
+  div.innerHTML = '';
+  let total = 0;
+  carrinho.forEach(i=>{
+    total += i.qtd*i.preco;
+    div.innerHTML += `<p>${i.nome} x${i.qtd} - R$ ${(i.qtd*i.preco).toFixed(2)} <button onclick="remover(${i.id})">rem</button></p>`;
+  });
+  document.getElementById('total').innerText = total.toFixed(2);
+}
+function remover(id){
+  carrinho = carrinho.filter(i=>i.id!=id);
+  atualizarCarrinho();
+}
+function mostrarCarrinho(){
+  const c = document.getElementById('carrinho');
+  c.style.display = c.style.display=='none'?'block':'none';
+}
+function mostrarDono(){
+  const d = document.getElementById('modoDono');
+  d.style.display = d.style.display=='none'?'block':'none';
+}
+async function finalizarCompra(){
+  if(carrinho.length==0){alert('Carrinho vazio');return;}
+  const nome = prompt('Seu nome:');
+  const email = prompt('Seu email:');
+  const r = await fetch('/api/compra',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cliente:nome,email:email,itens:carrinho})});
+  const data = await r.json();
+  alert(data.msg);
+  carrinho = [];
+  atualizarCarrinho();
+}
+async function enviarMensagem(){
+  const nome = document.getElementById('nomeContato').value;
+  const email = document.getElementById('emailContato').value;
+  const msg = document.getElementById('msgContato').value;
+  const r = await fetch('/api/contato',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,email,msg})});
+  const data = await r.json();
+  document.getElementById('resContato').innerText = data.msg;
+}
+async function loginDono(){
+  const senha = document.getElementById('senhaDono').value;
+  const r = await fetch('/api/dono/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha})});
+  const data = await r.json();
+  document.getElementById('msgDono').innerText = data.msg;
+  if(data.ok){
+    document.getElementById('loginDono').style.display='none';
+    document.getElementById('areaDono').style.display='block';
+  }
+}
+async function logoutDono(){
+  await fetch('/api/dono/logout',{method:'POST'});
+  document.getElementById('loginDono').style.display='block';
+  document.getElementById('areaDono').style.display='none';
+}
+async function addProduto(){
+  const nome = document.getElementById('nomeNovo').value;
+  const preco = document.getElementById('precoNovo').value;
+  const tipo = document.getElementById('tipoNovo').value;
+  const estoque = document.getElementById('estoqueNovo').value;
+  const r = await fetch('/api/dono/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,preco,tipo,estoque})});
+  const data = await r.json();
+  document.getElementById('msgAdd').innerText = data.msg;
+  carregarProdutos();
+}
+</script>
+</body>
+</html>
+    """
+
+
+@app.route("/api/bebidas")
+def api_bebidas():
+    return jsonify(bebidas)
+
+
+@app.route("/api/compra", methods=["POST"])
+def api_compra():
+    data = request.json
+    nome = data.get("cliente")
+    email = data.get("email")
+    itens = data.get("itens", [])
+    total = sum(i["preco"] * i["qtd"] for i in itens)
+    print(f"Novo pedido de {nome} ({email}): R$ {total:.2f}")
+    return jsonify({"msg": f"Pedido recebido! Total: R$ {total:.2f}"})
+
+
+@app.route("/api/contato", methods=["POST"])
+def api_contato():
+    data = request.json
+    print(f"Mensagem de {data.get('nome')} <{data.get('email')}>: {data.get('msg')}")
+    return jsonify({"msg": "Mensagem enviada com sucesso!"})
+
+
+@app.route("/api/dono/login", methods=["POST"])
+def api_dono_login():
+    global dono_logado
+    senha = request.json.get("senha")
+    if senha == DONO_SENHA:
+        dono_logado = True
+        return jsonify({"ok": True, "msg": "Login realizado!"})
+    return jsonify({"ok": False, "msg": "Senha incorreta!"})
+
+
+@app.route("/api/dono/logout", methods=["POST"])
+def api_dono_logout():
+    global dono_logado
+    dono_logado = False
+    return jsonify({"ok": True})
+
+
+@app.route("/api/dono/add", methods=["POST"])
+def api_dono_add():
+    global dono_logado
+    if not dono_logado:
+        return jsonify({"ok": False, "msg": "Acesso negado"})
+    data = request.json
+    novo = {
+        "id": max([b["id"] for b in bebidas]) + 1 if bebidas else 1,
+        "nome": data.get("nome", "Nova bebida"),
+        "preco": float(data.get("preco", 0)),
+        "tipo": data.get("tipo", "Outros"),
+        "estoque": int(data.get("estoque", 0))
+    }
+    bebidas.append(novo)
+    return jsonify({"ok": True, "msg": f"Produto '{novo['nome']}' adicionado!"})
+
+
+if __name__ == "__main__":
+    print("Servidor rodando em http://127.0.0.1:5000")
+    app.run(debug=True)
